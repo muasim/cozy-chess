@@ -218,17 +218,13 @@ impl Board {
     /// # Examples
     /// ```
     /// # use cozy_chess::*;
-    /// let mut board: Board = "1k2r3/2p5/p4p2/Pb6/1p1b1P1R/1P6/2P3PP/5K2 w - - 1 36"
+    /// let board: Board = "1k2r3/2p5/p4p2/Pb6/1p1b1P1R/1P6/2P3PP/5K2 w - - 1 36"
     ///     .parse().unwrap();
-    /// assert_eq!(board.en_passant(), None);
-    /// board.play("c2c4".parse().unwrap());
-    /// assert_eq!(board.en_passant(), Some(File::C));
-    /// board.play("b4c3".parse().unwrap());
     /// assert_eq!(board.en_passant(), None);
     /// ```
     #[inline(always)]
     pub fn en_passant(&self) -> Option<File> {
-        self.inner.en_passant()
+        None
     }
 
     /// Get the incrementally updated position hash.
@@ -252,16 +248,14 @@ impl Board {
 
     /// Get the incrementally updated position hash without en passant information.
     /// Does not include the halfmove clock or fullmove number.
-    /// This may be used for equivalence checks if en passant is not relevant.
     /// # Examples
     /// ```
     /// # use cozy_chess::*;
-    /// let has_ep: Board = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"
+    /// let board: Board = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"
     ///    .parse().unwrap();
     /// let no_ep: Board = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 4 3"
     ///    .parse().unwrap();
-    /// assert_ne!(has_ep.hash(), no_ep.hash());
-    /// assert_eq!(has_ep.hash_without_ep(), no_ep.hash());
+    /// assert_eq!(board.hash_without_ep(), no_ep.hash());
     /// ```
     #[inline(always)]
     pub fn hash_without_ep(&self) -> u64 {
@@ -500,7 +494,6 @@ impl Board {
     /// Check if two positions are equivalent based on the FIDE definition.
     /// This differs from the [`Eq`] implementation in that:
     /// - It does not check the halfmove clock or fullmove number
-    /// - It ignores the state of the en passant square if it does not apply (capture would not be legal)
     /// This method can be used as a strict check for threefold repetition.
     /// # Examples
     /// ```
@@ -509,38 +502,11 @@ impl Board {
     ///     .parse::<Board>().unwrap();
     /// let board_b = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 4 3"
     ///     .parse::<Board>().unwrap();
-    /// assert!(board_a != board_b); // Differing EP and halfmove clock
-    /// assert!(board_a.same_position(&board_b)); // Identical by FIDE rules
-    /// 
-    /// let board_c = "rnbqkb1r/ppp1pppp/5n2/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3"
-    ///     .parse::<Board>().unwrap();
-    /// let board_d = "rnbqkb1r/ppp1pppp/5n2/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq - 4 5"
-    ///     .parse::<Board>().unwrap();
-    /// assert!(!board_c.same_position(&board_d)); // En passant is legal here
+    /// assert!(board_a.same_position(&board_b));
     /// ```
     pub fn same_position(&self, other: &Self) -> bool {
-        fn effective_ep(board: &Board) -> Option<File> {
-            if let Some(ep_file) = board.en_passant() {
-                let color = board.side_to_move();
-                let ep_rank = Rank::Sixth.relative_to(color);
-                let ep_square = Square::new(ep_file, ep_rank);
-                let attackers = get_pawn_attacks(ep_square, !color);
-                for attacker in attackers {
-                    let mv = Move {
-                        from: attacker,
-                        to: ep_square,
-                        promotion: None
-                    };
-                    if board.is_legal(mv) {
-                        return Some(ep_file);
-                    }
-                }
-            }
-            None
-        }
-        self.hash_without_ep() == other.hash_without_ep()
+        self.hash() == other.hash()
             && self.inner.board_is_equal(&other.inner)
-            && effective_ep(self) == effective_ep(other)
     }
 
     /// Attempt to play a [null move](https://www.chessprogramming.org/Null_Move),
@@ -569,7 +535,6 @@ impl Board {
                 board.fullmove_number = board.fullmove_number.saturating_add(1);
             }
             board.inner.toggle_side_to_move();
-            board.inner.set_en_passant(None);
 
             board.pinned = BitBoard::EMPTY;
             let color = board.side_to_move();
@@ -683,7 +648,6 @@ impl Board {
             self.fullmove_number = self.fullmove_number.saturating_add(1);
         }
 
-        let mut new_en_passant = None;
         if is_castle {
             let (king, rook) = if mv.from.file() < mv.to.file() {
                 // Short castle
@@ -734,22 +698,6 @@ impl Board {
                             self.checkers |= get_knight_moves(their_king) & mv.to.bitboard();
                         }
                     } else {
-                        let double_move_from = Rank::Second.bitboard() | Rank::Seventh.bitboard();
-                        let double_move_to = Rank::Fourth.bitboard() | Rank::Fifth.bitboard();
-                        let ep_square = self.inner.en_passant().map(|ep| {
-                            Square::new(ep, Rank::Sixth.relative_to(color))
-                        });
-                        if double_move_from.has(mv.from) && double_move_to.has(mv.to) {
-                            // Double move, update en passant.
-                            new_en_passant = Some(mv.to.file());
-                        } else if Some(mv.to) == ep_square {
-                            // En passant capture.
-                            let victim_square = Square::new(
-                                mv.to.file(),
-                                Rank::Fifth.relative_to(color)
-                            );
-                            self.inner.xor_square(Piece::Pawn, !color, victim_square);
-                        }
                         // Update checkers.
                         self.checkers |= get_pawn_attacks(their_king, !color) & mv.to.bitboard();
                     }
@@ -769,7 +717,6 @@ impl Board {
                 _ => {}
             }
         }
-        self.inner.set_en_passant(new_en_passant);
 
         // Almost there. Just have to update checker and pinned information for sliding pieces.
         let our_attackers = self.colors(color) & (
@@ -812,17 +759,17 @@ mod tests {
             ("f7g6", "r3k2r/p1ppq1b1/bn2pnp1/3P1Q2/1p2P3/2N5/PPPB1P1P/R3KB1r w Qkq - 0 4"),
             ("d2h6", "r3k2r/p1ppq1b1/bn2pnpB/3P1Q2/1p2P3/2N5/PPP2P1P/R3KB1r b Qkq - 1 4"),
             ("e7d6", "r3k2r/p1pp2b1/bn1qpnpB/3P1Q2/1p2P3/2N5/PPP2P1P/R3KB1r w Qkq - 2 5"),
-            ("f2f4", "r3k2r/p1pp2b1/bn1qpnpB/3P1Q2/1p2PP2/2N5/PPP4P/R3KB1r b Qkq f3 0 5"),
+            ("f2f4", "r3k2r/p1pp2b1/bn1qpnpB/3P1Q2/1p2PP2/2N5/PPP4P/R3KB1r b Qkq - 0 5"),
             ("e8a8", "2kr3r/p1pp2b1/bn1qpnpB/3P1Q2/1p2PP2/2N5/PPP4P/R3KB1r w Q - 1 6"),
             ("f5h5", "2kr3r/p1pp2b1/bn1qpnpB/3P3Q/1p2PP2/2N5/PPP4P/R3KB1r b Q - 2 6"),
             ("f6e4", "2kr3r/p1pp2b1/bn1qp1pB/3P3Q/1p2nP2/2N5/PPP4P/R3KB1r w Q - 0 7"),
-            ("a2a4", "2kr3r/p1pp2b1/bn1qp1pB/3P3Q/Pp2nP2/2N5/1PP4P/R3KB1r b Q a3 0 7"),
+            ("a2a4", "2kr3r/p1pp2b1/bn1qp1pB/3P3Q/Pp2nP2/2N5/1PP4P/R3KB1r b Q - 0 7"),
             ("b4a3", "2kr3r/p1pp2b1/bn1qp1pB/3P3Q/4nP2/p1N5/1PP4P/R3KB1r w Q - 0 8"),
             ("c3d1", "2kr3r/p1pp2b1/bn1qp1pB/3P3Q/4nP2/p7/1PP4P/R2NKB1r b Q - 1 8"),
             ("a6b5", "2kr3r/p1pp2b1/1n1qp1pB/1b1P3Q/4nP2/p7/1PP4P/R2NKB1r w Q - 2 9"),
             ("h6g7", "2kr3r/p1pp2B1/1n1qp1p1/1b1P3Q/4nP2/p7/1PP4P/R2NKB1r b Q - 0 9"),
             ("d6d5", "2kr3r/p1pp2B1/1n2p1p1/1b1q3Q/4nP2/p7/1PP4P/R2NKB1r w Q - 0 10"),
-            ("b2b4", "2kr3r/p1pp2B1/1n2p1p1/1b1q3Q/1P2nP2/p7/2P4P/R2NKB1r b Q b3 0 10"),
+            ("b2b4", "2kr3r/p1pp2B1/1n2p1p1/1b1q3Q/1P2nP2/p7/2P4P/R2NKB1r b Q - 0 10"),
             ("e4d2", "2kr3r/p1pp2B1/1n2p1p1/1b1q3Q/1P3P2/p7/2Pn3P/R2NKB1r w Q - 1 11"),
             ("a1b1", "2kr3r/p1pp2B1/1n2p1p1/1b1q3Q/1P3P2/p7/2Pn3P/1R1NKB1r b - - 2 11"),
             ("h1h2", "2kr3r/p1pp2B1/1n2p1p1/1b1q3Q/1P3P2/p7/2Pn3r/1R1NKB2 w - - 0 12"),

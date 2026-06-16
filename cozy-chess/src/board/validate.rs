@@ -15,7 +15,6 @@ impl Board {
         soft_assert!(self.board_is_valid());
         soft_assert!(self.checkers_and_pins_are_valid());
         soft_assert!(self.castle_rights_are_valid());
-        soft_assert!(self.en_passant_is_valid());
         soft_assert!(self.halfmove_clock_is_valid());
         soft_assert!(self.fullmove_number_is_valid());
         true
@@ -71,38 +70,6 @@ impl Board {
         true
     }
 
-    pub(super) fn en_passant_is_valid(&self) -> bool {
-        let color = self.side_to_move();
-        if let Some(ep) = self.en_passant() {
-            let ep_source = Square::new(
-                ep,
-                Rank::Second.relative_to(!color)
-            );
-            let ep_square = Square::new(
-                ep,
-                Rank::Third.relative_to(!color)
-            );
-            let ep_pawn = Square::new(
-                ep,
-                Rank::Fourth.relative_to(!color)
-            );
-            let enemy_pawns = self.colored_pieces(!color, Piece::Pawn);
-            let our_king = self.king(color);
-            
-            soft_assert!(!self.occupied().has(ep_source));
-            soft_assert!(!self.occupied().has(ep_square));
-            soft_assert!(enemy_pawns.has(ep_pawn));
-            for checker in self.checkers() {
-                // The checker must either be:
-                // - The ep pawn itself
-                // - A slider that has rays going through the ep source.
-                // Knights and pawns are handled because they have no in-between rays for their movement.
-                let goes_through_ep_source = get_between_rays(checker, our_king).has(ep_source);
-                soft_assert!(checker == ep_pawn || goes_through_ep_source);
-            }
-        }
-        true
-    }
 
     pub(super) fn checkers_and_pins_are_valid(&self) -> bool {
         let (checkers, pinned) = self.calculate_checkers_and_pins(self.side_to_move());

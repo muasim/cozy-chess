@@ -7,7 +7,6 @@ helpers::simple_error! {
     pub enum BoardBuilderError {
         InvalidBoard = "The board is invalid.",
         InvalidCastlingRights = "The castling rights are invalid.",
-        InvalidEnPassant = "The en passant square is invalid.",
         InvalidHalfMoveClock = "The halfmove clock is invalid.",
         InvalidFullmoveNumber = "The fullmove number is invalid."
     }
@@ -22,8 +21,6 @@ pub struct BoardBuilder {
     pub side_to_move: Color,
     /// The castling rights. Index by color to get the corresponding side's rights.
     pub castle_rights: [CastleRights; Color::NUM],
-    /// The en passant square.
-    pub en_passant: Option<Square>,
     /// The halfmove clock.
     pub halfmove_clock: u8,
     /// The fullmove number.
@@ -51,7 +48,6 @@ impl BoardBuilder {
             board: [None; Square::NUM],
             side_to_move: Color::White,
             castle_rights: [CastleRights::EMPTY; Color::NUM],
-            en_passant: None,
             halfmove_clock: 0,
             fullmove_number: 1
         }
@@ -214,8 +210,6 @@ impl BoardBuilder {
             *this.castle_rights_mut(color) = *board.castle_rights(color);
         }
         this.side_to_move = board.side_to_move();
-        let en_passant_rank = Rank::Third.relative_to(!board.side_to_move());
-        this.en_passant = board.en_passant().map(|f| Square::new(f, en_passant_rank));
         this.halfmove_clock = board.halfmove_clock();
         this.fullmove_number = board.fullmove_number();
         this
@@ -292,7 +286,6 @@ impl BoardBuilder {
 
         self.add_board          (&mut board).map_err(|_| InvalidBoard)?;
         self.add_castle_rights  (&mut board).map_err(|_| InvalidCastlingRights)?;
-        self.add_en_passant     (&mut board).map_err(|_| InvalidEnPassant)?;
         self.add_halfmove_clock (&mut board).map_err(|_| InvalidHalfMoveClock)?;
         self.add_fullmove_number(&mut board).map_err(|_| InvalidFullmoveNumber)?;
         
@@ -331,19 +324,6 @@ impl BoardBuilder {
         Ok(())
     }
 
-    fn add_en_passant(&self, board: &mut Board) -> Result<(), ()> {
-        if let Some(square) = self.en_passant {
-            let en_passant_rank = Rank::Third.relative_to(!board.side_to_move());
-            if square.rank() != en_passant_rank {
-                return Err(());
-            }
-            board.inner.set_en_passant(Some(square.file()));
-        }
-        if !board.en_passant_is_valid() {
-            return Err(());
-        }
-        Ok(())
-    }
 
     fn add_halfmove_clock(&self, board: &mut Board) -> Result<(), ()> {
         board.halfmove_clock = self.halfmove_clock;

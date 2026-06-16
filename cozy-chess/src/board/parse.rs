@@ -12,7 +12,6 @@ helpers::simple_error! {
         InvalidBoard = "The board is invalid.",
         InvalidSideToMove = "The side to move is invalid.",
         InvalidCastlingRights = "The castling rights are invalid.",
-        InvalidEnPassant = "The en passant square is invalid.",
         InvalidHalfMoveClock = "The halfmove clock is invalid.",
         InvalidFullmoveNumber = "The fullmove number is invalid.",
         MissingField = "The FEN is missing a field.",
@@ -72,11 +71,8 @@ impl Board {
             return Err(InvalidCastlingRights);
         }
 
-        Self::parse_en_passant(&mut board, next()?)
-            .map_err(|_| InvalidEnPassant)?;
-        if !board.en_passant_is_valid() {
-            return Err(InvalidEnPassant);
-        }
+        // Consume en passant field (ignored).
+        let _ = next()?;
 
         Self::parse_halfmove_clock(&mut board, next()?)
             .map_err(|_| InvalidHalfMoveClock)?;
@@ -168,17 +164,6 @@ impl Board {
         Ok(())
     }
 
-    fn parse_en_passant(board: &mut Board, s: &str) -> Result<(), ()> {
-        if s != "-" {
-            let square = s.parse::<Square>().map_err(|_| ())?;
-            let en_passant_rank = Rank::Third.relative_to(!board.side_to_move());
-            if square.rank() != en_passant_rank {
-                return Err(());
-            }
-            board.inner.set_en_passant(Some(square.file()));
-        }
-        Ok(())
-    }
 
     fn parse_halfmove_clock(board: &mut Board, s: &str) -> Result<(), ()> {
         board.halfmove_clock = s.parse().map_err(|_| ())?;
@@ -288,12 +273,7 @@ impl Display for Board {
         if !wrote_castle_rights {
             write!(f , "-")?;
         }
-        if let Some(file) = self.en_passant() {
-            let rank = Rank::Third.relative_to(!self.side_to_move());
-            write!(f, " {}", Square::new(file, rank))?;
-        } else {
-            write!(f, " -")?;
-        }
+        write!(f, " -")?;
         write!(f, " {} {}", self.halfmove_clock, self.fullmove_number)?;
         Ok(())
     }
@@ -318,9 +298,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn invalid_ep_fen() {
-        let fen = "4k3/8/5N2/8/2pP4/8/8/4K3 b - d3 0 1";
-        assert!(matches!(fen.parse::<Board>(), Err(FenParseError::InvalidEnPassant)));
-    }
 }

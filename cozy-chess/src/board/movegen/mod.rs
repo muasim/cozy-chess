@@ -170,40 +170,6 @@ impl Board {
             }
         }
 
-        if let Some(en_passant) = self.en_passant() {
-            let their_diagonal_sliders = their_pieces & (
-                self.pieces(Piece::Bishop) |
-                self.pieces(Piece::Queen)
-            );
-            let their_orthogonal_sliders = their_pieces & (
-                self.pieces(Piece::Rook) |
-                self.pieces(Piece::Queen)
-            );
-
-            let dest = Square::new(en_passant, Rank::Third.relative_to(!color));
-            let victim = Square::new(en_passant, Rank::Fourth.relative_to(!color));
-            for piece in get_pawn_attacks(dest, !color) & pieces {
-                //Simulate the capture and update the pieces accordingly.
-                let blockers = blockers
-                    ^ victim.bitboard()
-                    ^ piece.bitboard()
-                    | dest.bitboard();
-                //First test a basic ray to prevent an expensive magic lookup
-                let on_ray = !(get_bishop_rays(our_king) & their_diagonal_sliders).is_empty();
-                if on_ray && !(get_bishop_moves(our_king, blockers) & their_diagonal_sliders).is_empty() {
-                    continue;
-                }
-                let on_ray = !(get_rook_rays(our_king) & their_orthogonal_sliders).is_empty();
-                if on_ray && !(get_rook_moves(our_king, blockers) & their_orthogonal_sliders).is_empty() {
-                    continue;
-                }
-                abort_if!(listener(PieceMoves {
-                    piece: PIECE,
-                    from: piece,
-                    to: dest.bitboard()
-                }));
-            }
-        }
         false
     }
 

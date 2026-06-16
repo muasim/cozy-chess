@@ -9,7 +9,6 @@ struct ColorZobristConstants {
 #[derive(Debug)]
 struct ZobristConstants {
     color: [ColorZobristConstants; Color::NUM],
-    en_passant: [u64; File::NUM],
     black_to_move: u64
 }
 
@@ -54,9 +53,6 @@ const ZOBRIST: ZobristConstants = {
         }};
     }
 
-    let mut en_passant = [0; File::NUM];
-    fill_array!(en_passant: rand!());
-
     let white = color_zobrist_constant!();
     let black = color_zobrist_constant!();
 
@@ -64,7 +60,6 @@ const ZOBRIST: ZobristConstants = {
 
     ZobristConstants {
         color: [white, black],
-        en_passant,
         black_to_move
     }
 };
@@ -76,7 +71,6 @@ pub struct ZobristBoard {
     colors: [BitBoard; Color::NUM],
     side_to_move: Color,
     castle_rights: [CastleRights; Color::NUM],
-    en_passant: Option<File>,
     hash: u64
 }
 
@@ -91,7 +85,6 @@ impl ZobristBoard {
                 short: None,
                 long: None
             }; 2],
-            en_passant: None,
             hash: 0
         }
     }
@@ -117,22 +110,13 @@ impl ZobristBoard {
     }
 
     #[inline(always)]
-    pub fn en_passant(&self) -> Option<File> {
-        self.en_passant
-    }
-
-    #[inline(always)]
     pub fn hash(&self) -> u64 {
         self.hash
     }
 
     #[inline(always)]
     pub fn hash_without_ep(&self) -> u64 {
-        let mut hash = self.hash;
-        if let Some(file) = self.en_passant {
-            hash ^= ZOBRIST.en_passant[file as usize];
-        }
-        hash
+        self.hash
     }
 
     pub fn board_is_equal(&self, other: &Self) -> bool {
@@ -168,14 +152,6 @@ impl ZobristBoard {
         }
     }
 
-    pub fn set_en_passant(&mut self, new_en_passant: Option<File>) {
-        if let Some(file) = core::mem::replace(&mut self.en_passant, new_en_passant) {
-            self.hash ^= ZOBRIST.en_passant[file as usize];
-        }
-        if let Some(file) = self.en_passant {
-            self.hash ^= ZOBRIST.en_passant[file as usize];
-        }
-    }
 
     #[inline(always)]
     pub fn toggle_side_to_move(&mut self) {
