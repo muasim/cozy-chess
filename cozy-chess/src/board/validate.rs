@@ -42,10 +42,6 @@ impl Board {
             soft_assert!((pieces & self.pieces(Piece::Pawn)).len() <= 8);
             soft_assert!((pieces & self.pieces(Piece::Pawn) & no_pawn_mask).is_empty());
         }
-        
-        let (our_checkers, _) = self.calculate_checkers_and_pins(!self.side_to_move());
-        // Opponent can't be in check while it's our turn
-        soft_assert!(our_checkers.is_empty());
 
         true
     }
@@ -87,28 +83,11 @@ impl Board {
                 Rank::Fourth.relative_to(!color)
             );
             let enemy_pawns = self.colored_pieces(!color, Piece::Pawn);
-            let our_king = self.king(color);
             
             soft_assert!(!self.occupied().has(ep_source));
             soft_assert!(!self.occupied().has(ep_square));
             soft_assert!(enemy_pawns.has(ep_pawn));
-            for checker in self.checkers() {
-                // The checker must either be:
-                // - The ep pawn itself
-                // - A slider that has rays going through the ep source.
-                // Knights and pawns are handled because they have no in-between rays for their movement.
-                let goes_through_ep_source = get_between_rays(checker, our_king).has(ep_source);
-                soft_assert!(checker == ep_pawn || goes_through_ep_source);
-            }
         }
-        true
-    }
-
-    pub(super) fn checkers_and_pins_are_valid(&self) -> bool {
-        let (checkers, pinned) = self.calculate_checkers_and_pins(self.side_to_move());
-        soft_assert!(self.checkers() == checkers);
-        soft_assert!(self.pinned() == pinned);
-        soft_assert!(self.checkers().len() < 3);
         true
     }
 
@@ -118,41 +97,5 @@ impl Board {
 
     pub(super) fn fullmove_number_is_valid(&self) -> bool {
         self.fullmove_number > 0
-    }
-
-    pub(super) fn calculate_checkers_and_pins(&self, color: Color) -> (BitBoard, BitBoard) {
-        let our_king = self.king(color);
-        let their_pieces = self.colors(!color);
-
-        let mut checkers = BitBoard::EMPTY;
-        let mut pinned = BitBoard::EMPTY;
-
-        let their_attackers = their_pieces & (
-            (get_bishop_rays(our_king) & (
-                self.pieces(Piece::Bishop) |
-                self.pieces(Piece::Queen)
-            )) |
-            (get_rook_rays(our_king) & (
-                self.pieces(Piece::Rook) |
-                self.pieces(Piece::Queen)
-            ))
-        );
-        for attacker in their_attackers {
-            let between = get_between_rays(attacker, our_king) &
-                self.occupied();
-            match between.len() {
-                0 => checkers |= attacker.bitboard(),
-                1 => pinned |= between,
-                _ => {}
-            }
-        }
-
-        checkers |= get_knight_moves(our_king)
-            & their_pieces
-            & self.pieces(Piece::Knight);
-        checkers |= get_pawn_attacks(our_king, color)
-            & their_pieces
-            & self.pieces(Piece::Pawn);
-        (checkers, pinned)
     }
 }

@@ -284,8 +284,6 @@ impl BoardBuilder {
 
         let mut board = Board {
             inner: ZobristBoard::empty(),
-            pinned: BitBoard::EMPTY,
-            checkers: BitBoard::EMPTY,
             halfmove_clock: 0,
             fullmove_number: 0
         };
@@ -311,11 +309,6 @@ impl BoardBuilder {
         if !board.board_is_valid() {
             return Err(());
         }
-
-        let (checkers, pinned) = board.calculate_checkers_and_pins(board.side_to_move());
-        board.checkers = checkers;
-        board.pinned = pinned;
-
         Ok(())
     }
 

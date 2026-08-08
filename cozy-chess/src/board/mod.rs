@@ -33,8 +33,6 @@ helpers::simple_error! {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Board {
     inner: ZobristBoard,
-    pinned: BitBoard,
-    checkers: BitBoard,
     halfmove_clock: u8,
     fullmove_number: u16
 }
@@ -268,53 +266,6 @@ impl Board {
         self.inner.hash_without_ep()
     }
 
-    /// Get the pinned pieces for the side to move.
-    /// Note that this counts pieces regardless of color.
-    /// This counts any piece preventing check on our king.
-    /// # Examples
-    /// ```
-    /// # use cozy_chess::*;
-    /// let board: Board = "8/8/1q4k1/5p2/1n6/3B4/1KP3r1/8 w - - 0 1".parse().unwrap();
-    /// assert_eq!(board.pinned(), bitboard! {
-    ///     . . . . . . . .
-    ///     . . . . . . . .
-    ///     . . . . . . . .
-    ///     . . . . . . . .
-    ///     . X . . . . . .
-    ///     . . . . . . . .
-    ///     . . X . . . . .
-    ///     . . . . . . . .
-    /// });
-    /// ```
-    #[inline(always)]
-    pub fn pinned(&self) -> BitBoard {
-        self.pinned
-    }
-
-    /// Get the pieces currently giving check.
-    /// # Examples
-    /// ```
-    /// # use cozy_chess::*;
-    /// let mut board: Board = "1r4r1/pbpknp1p/1b3P2/8/8/B1PB1q2/P4PPP/3R2K1 w - - 0 22"
-    ///     .parse().unwrap();
-    /// assert_eq!(board.checkers(), BitBoard::EMPTY);
-    /// board.play("d3f5".parse().unwrap());
-    /// assert_eq!(board.checkers(), bitboard! {
-    ///     . . . . . . . .
-    ///     . . . . . . . .
-    ///     . . . . . . . .
-    ///     . . . . . X . .
-    ///     . . . . . . . .
-    ///     . . . . . . . .
-    ///     . . . . . . . .
-    ///     . . . X . . . .
-    /// });
-    /// ```
-    #[inline(always)]
-    pub fn checkers(&self) -> BitBoard {
-        self.checkers
-    }
-
     /// Get the [halfmove clock](https://www.chessprogramming.org/Halfmove_Clock).
     /// # Examples
     /// ```
@@ -490,8 +441,6 @@ impl Board {
             } else {
                 GameStatus::Drawn
             }
-        } else if self.checkers().is_empty() {
-            GameStatus::Drawn
         } else {
             GameStatus::Won
         }
@@ -559,42 +508,17 @@ impl Board {
     /// assert!(board.null_move().is_none());
     /// ```
     pub fn null_move(&self) -> Option<Board> {
-        if self.checkers.is_empty() {
-            let mut board = self.clone();
-            board.halfmove_clock += 1;
-            if board.halfmove_clock > 100 {
-                board.halfmove_clock = 100;
-            }
-            if board.side_to_move() == Color::Black {
-                board.fullmove_number = board.fullmove_number.saturating_add(1);
-            }
-            board.inner.toggle_side_to_move();
-            board.inner.set_en_passant(None);
-
-            board.pinned = BitBoard::EMPTY;
-            let color = board.side_to_move();
-            let our_king = board.king(color);
-            let their_attackers = board.colors(!color) & (
-                (get_bishop_rays(our_king) & (
-                    board.pieces(Piece::Bishop) |
-                    board.pieces(Piece::Queen)
-                )) |
-                (get_rook_rays(our_king) & (
-                    board.pieces(Piece::Rook) |
-                    board.pieces(Piece::Queen)
-                ))
-            );
-    
-            for square in their_attackers {
-                let between = get_between_rays(square, our_king) & board.occupied();
-                if between.len() == 1 {
-                    board.pinned |= between;
-                }
-            }
-            Some(board)
-        } else {
-            None
+        let mut board = self.clone();
+        board.halfmove_clock += 1;
+        if board.halfmove_clock > 100 {
+            board.halfmove_clock = 100;
         }
+        if board.side_to_move() == Color::Black {
+            board.fullmove_number = board.fullmove_number.saturating_add(1);
+        }
+        board.inner.toggle_side_to_move();
+        board.inner.set_en_passant(None);
+        Some(board)
     }
 
     /// Play a move while checking its legality. Note that this only supports Chess960 style castling.
@@ -659,13 +583,9 @@ impl Board {
     /// assert_eq!(format!("{}", board), EXPECTED);
     /// ```
     pub fn play_unchecked(&mut self, mv: Move) {
-        self.pinned = BitBoard::EMPTY;
-        self.checkers = BitBoard::EMPTY;
-
         let moved = self.piece_on(mv.from).expect("Missing piece on move's from square");
         let victim = self.piece_on(mv.to);
         let color = self.inner.side_to_move();
-        let their_king = self.king(!color);
         let our_back_rank = Rank::First.relative_to(color);
         let their_back_rank = Rank::Eighth.relative_to(color);
         // Castling move encoded as king captures rook.
@@ -724,15 +644,11 @@ impl Board {
             // Finalize the move (special cases for each piece).
             // Updating checker information for non-sliding pieces happens here.
             match moved {
-                Piece::Knight => self.checkers |= get_knight_moves(their_king) & mv.to.bitboard(),
                 Piece::Pawn => {
                     if let Some(promotion) = mv.promotion {
                         // Get rid of the pawn and replace it with the promotion. Also update checkers.
                         self.inner.xor_square(Piece::Pawn, color, mv.to);
                         self.inner.xor_square(promotion, color, mv.to);
-                        if promotion == Piece::Knight {
-                            self.checkers |= get_knight_moves(their_king) & mv.to.bitboard();
-                        }
                     } else {
                         let double_move_from = Rank::Second.bitboard() | Rank::Seventh.bitboard();
                         let double_move_to = Rank::Fourth.bitboard() | Rank::Fifth.bitboard();
@@ -750,8 +666,6 @@ impl Board {
                             );
                             self.inner.xor_square(Piece::Pawn, !color, victim_square);
                         }
-                        // Update checkers.
-                        self.checkers |= get_pawn_attacks(their_king, !color) & mv.to.bitboard();
                     }
                 }
                 Piece::King => {
@@ -770,27 +684,6 @@ impl Board {
             }
         }
         self.inner.set_en_passant(new_en_passant);
-
-        // Almost there. Just have to update checker and pinned information for sliding pieces.
-        let our_attackers = self.colors(color) & (
-            (get_bishop_rays(their_king) & (
-                self.pieces(Piece::Bishop) |
-                self.pieces(Piece::Queen)
-            )) |
-            (get_rook_rays(their_king) & (
-                self.pieces(Piece::Rook) |
-                self.pieces(Piece::Queen)
-            ))
-        );
-        for square in our_attackers {
-            let between = get_between_rays(square, their_king) & self.occupied();
-            match between.len() {
-                0 => self.checkers |= square.bitboard(),
-                1 => self.pinned |= between,
-                _ => {}
-            }
-        }
-        
         self.inner.toggle_side_to_move();
     }
 }

@@ -243,9 +243,6 @@ pub fn display_san_move(board: &Board, mv: Move) -> impl Display {
     let mut after_board = board.clone();
     after_board.play(mv);
 
-    let check = !after_board.checkers().is_empty();
-    let checkmate = check && !after_board.generate_moves(|_| true);
-
     let piece = board.piece_on(mv.from).unwrap();
     let captures = board.occupied().len() > after_board.occupied().len();
 
@@ -262,8 +259,6 @@ pub fn display_san_move(board: &Board, mv: Move) -> impl Display {
             captures,
             to_sq: mv.to,
             promotion: None,
-            check,
-            checkmate,
             long_castles: Some(mv.to) == castle_long,
             short_castles: Some(mv.to) == castle_short,
         };
@@ -304,8 +299,6 @@ pub fn display_san_move(board: &Board, mv: Move) -> impl Display {
         captures,
         to_sq: mv.to,
         promotion: mv.promotion,
-        check,
-        checkmate,
         long_castles: false,
         short_castles: false,
     }
@@ -318,8 +311,6 @@ struct SanDisplay {
     captures: bool,
     to_sq: Square,
     promotion: Option<Piece>,
-    check: bool,
-    checkmate: bool,
     long_castles: bool,
     short_castles: bool,
 }
@@ -347,12 +338,6 @@ impl Display for SanDisplay {
             if let Some(promo) = self.promotion {
                 write!(f, "={}", char::to_ascii_uppercase(&promo.into()))?;
             }
-        }
-
-        if self.checkmate {
-            write!(f, "#")?;
-        } else if self.check {
-            write!(f, "+")?;
         }
 
         Ok(())

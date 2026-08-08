@@ -43,8 +43,6 @@ impl Board {
 
         let mut board = Self {
             inner: ZobristBoard::empty(),
-            pinned: BitBoard::EMPTY,
-            checkers: BitBoard::EMPTY,
             halfmove_clock: 0,
             fullmove_number: 0
         };
@@ -56,13 +54,6 @@ impl Board {
         Self::parse_side_to_move(&mut board, next()?)
             .map_err(|_| InvalidSideToMove)?;
         if !board.board_is_valid() {
-            return Err(InvalidBoard);
-        }
-
-        let (checkers, pinned) = board.calculate_checkers_and_pins(board.side_to_move());
-        board.checkers = checkers;
-        board.pinned = pinned;
-        if !board.checkers_and_pins_are_valid() {
             return Err(InvalidBoard);
         }
 

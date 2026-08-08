@@ -52,29 +52,22 @@ impl Board {
     // Squares we can land on. When we're in check, we have to block
     // or capture the checker. In any case, we can't land on our own
     // pieces. Assumed to only be called if there is only one checker.
-    fn target_squares<const IN_CHECK: bool>(&self) -> BitBoard {
+    fn target_squares(&self) -> BitBoard {
         let color = self.side_to_move();
-        let targets = if IN_CHECK {
-            let checker = self.checkers().next_square().unwrap();
-            let our_king = self.king(color);
-            get_between_rays(checker, our_king) | checker.bitboard()
-        } else {
-            !BitBoard::EMPTY
-        };
+        let targets = !BitBoard::EMPTY;
         targets & !self.colors(color)
     }
 
     fn add_slider_legals<
-        P: slider::SlidingPiece, F: FnMut(PieceMoves) -> bool, const IN_CHECK: bool
+        P: slider::SlidingPiece, F: FnMut(PieceMoves) -> bool
     >(&self, mask: BitBoard, listener: &mut F) -> bool {
         let color = self.side_to_move();
         let our_king = self.king(color);
         let pieces = self.colored_pieces(color, P::PIECE) & mask;
-        let pinned = self.pinned();
         let blockers = self.occupied();
-        let target_squares = self.target_squares::<IN_CHECK>();
+        let target_squares = self.target_squares();
 
-        for piece in pieces & !pinned {
+        for piece in pieces {
             let moves = P::pseudo_legals(piece, blockers) & target_squares;
             if !moves.is_empty() {
                 abort_if!(listener(PieceMoves {
@@ -85,34 +78,31 @@ impl Board {
             }
         }
 
-        if !IN_CHECK {
-            for piece in pieces & pinned {
-                //If we're not in check, we can still slide along the pinned ray.
-                let target_squares = target_squares & get_line_rays(our_king, piece);
-                let moves = P::pseudo_legals(piece, blockers) & target_squares;
-                if !moves.is_empty() {
-                    abort_if!(listener(PieceMoves {
-                        piece: P::PIECE,
-                        from: piece,
-                        to: moves
-                    }));
-                }
+        for piece in pieces {
+            //If we're not in check, we can still slide along the pinned ray.
+            let target_squares = target_squares & get_line_rays(our_king, piece);
+            let moves = P::pseudo_legals(piece, blockers) & target_squares;
+            if !moves.is_empty() {
+                abort_if!(listener(PieceMoves {
+                    piece: P::PIECE,
+                    from: piece,
+                    to: moves
+                }));
             }
         }
         false
     }
 
     fn add_knight_legals<
-        F: FnMut(PieceMoves) -> bool, const IN_CHECK: bool
+        F: FnMut(PieceMoves) -> bool
     >(&self, mask: BitBoard, listener: &mut F) -> bool {
         const PIECE: Piece = Piece::Knight;
 
         let color = self.side_to_move();
         let pieces = self.colored_pieces(color, PIECE) & mask;
-        let pinned = self.pinned();
-        let target_squares = self.target_squares::<IN_CHECK>();
+        let target_squares = self.target_squares();
 
-        for piece in pieces & !pinned {
+        for piece in pieces {
             let moves = get_knight_moves(piece) & target_squares;
             if !moves.is_empty() {
                 abort_if!(listener(PieceMoves {
@@ -126,7 +116,7 @@ impl Board {
     }
 
     fn add_pawn_legals<
-        F: FnMut(PieceMoves) -> bool, const IN_CHECK: bool
+        F: FnMut(PieceMoves) -> bool
     >(&self, mask: BitBoard, listener: &mut F) -> bool {
         const PIECE: Piece = Piece::Pawn;
 
@@ -134,11 +124,10 @@ impl Board {
         let our_king = self.king(color);
         let pieces = self.colored_pieces(color, PIECE) & mask;
         let their_pieces = self.colors(!color);
-        let pinned = self.pinned();
         let blockers = self.occupied();
-        let target_squares = self.target_squares::<IN_CHECK>();
+        let target_squares = self.target_squares();
 
-        for piece in pieces & !pinned {
+        for piece in pieces {
             let moves = (
                 get_pawn_quiets(piece, color, blockers) |
                 (get_pawn_attacks(piece, color) & their_pieces)
@@ -152,21 +141,19 @@ impl Board {
             }
         }
 
-        if !IN_CHECK {
-            for piece in pieces & pinned {
-                //If we're not in check, we can still slide along the pinned ray.
-                let target_squares = target_squares & get_line_rays(our_king, piece);
-                let moves = (
-                    get_pawn_quiets(piece, color, blockers) |
-                    (get_pawn_attacks(piece, color) & their_pieces)
-                ) & target_squares;
-                if !moves.is_empty() {
-                    abort_if!(listener(PieceMoves {
-                        piece: PIECE,
-                        from: piece,
-                        to: moves
-                    }));
-                }
+        for piece in pieces {
+            //If we're not in check, we can still slide along the pinned ray.
+            let target_squares = target_squares & get_line_rays(our_king, piece);
+            let moves = (
+                get_pawn_quiets(piece, color, blockers) |
+                (get_pawn_attacks(piece, color) & their_pieces)
+            ) & target_squares;
+            if !moves.is_empty() {
+                abort_if!(listener(PieceMoves {
+                    piece: PIECE,
+                    from: piece,
+                    to: moves
+                }));
             }
         }
 
@@ -241,7 +228,6 @@ impl Board {
         let our_king = self.king(color);
         let back_rank = Rank::First.relative_to(color);
         let blockers = self.occupied() ^ our_king.bitboard();
-        let pinned = self.pinned();
         let rook = Square::new(rook, back_rank);
         let blockers = blockers ^ rook.bitboard();
         let king_dest = Square::new(king_dest, back_rank);
@@ -250,13 +236,12 @@ impl Board {
         let king_to_dest = get_between_rays(our_king, king_dest);
         let must_be_safe = king_to_dest | king_dest.bitboard();
         let must_be_empty = must_be_safe | king_to_rook | rook_dest.bitboard();
-        !pinned.has(rook)
-            && (blockers & must_be_empty).is_empty()
+        (blockers & must_be_empty).is_empty()
             && must_be_safe.iter().all(|square| self.king_safe_on(square))
     }
 
     fn add_king_legals<
-        F: FnMut(PieceMoves) -> bool, const IN_CHECK: bool
+        F: FnMut(PieceMoves) -> bool
     >(&self, mask: BitBoard, listener: &mut F) -> bool {
         const PIECE: Piece = Piece::King;
 
@@ -272,18 +257,16 @@ impl Board {
                 moves |= to.bitboard();
             }
         }
-        if !IN_CHECK {
-            let rights = self.castle_rights(color);
-            let back_rank = Rank::First.relative_to(color);
-            if let Some(rook) = rights.short {
-                if self.can_castle(rook, File::G, File::F) {
-                    moves |= Square::new(rook, back_rank).bitboard();
-                }
+        let rights = self.castle_rights(color);
+        let back_rank = Rank::First.relative_to(color);
+        if let Some(rook) = rights.short {
+            if self.can_castle(rook, File::G, File::F) {
+                moves |= Square::new(rook, back_rank).bitboard();
             }
-            if let Some(rook) = rights.long {
-                if self.can_castle(rook, File::C, File::D) {
-                    moves |= Square::new(rook, back_rank).bitboard();
-                }
+        }
+        if let Some(rook) = rights.long {
+            if self.can_castle(rook, File::C, File::D) {
+                moves |= Square::new(rook, back_rank).bitboard();
             }
         }
         if !moves.is_empty() {
@@ -297,15 +280,15 @@ impl Board {
     }
 
     fn add_all_legals<
-        F: FnMut(PieceMoves) -> bool, const IN_CHECK: bool
+        F: FnMut(PieceMoves) -> bool
     >(&self, mask: BitBoard, listener: &mut F) -> bool {
         abort_if! {
-            self.add_pawn_legals::<_, IN_CHECK>(mask, listener),
-            self.add_knight_legals::<_, IN_CHECK>(mask, listener),
-            self.add_slider_legals::<slider::Bishop, _, IN_CHECK>(mask, listener),
-            self.add_slider_legals::<slider::Rook, _, IN_CHECK>(mask, listener),
-            self.add_slider_legals::<slider::Queen, _, IN_CHECK>(mask, listener),
-            self.add_king_legals::<_, IN_CHECK>(mask, listener)
+            self.add_pawn_legals::<_>(mask, listener),
+            self.add_knight_legals::<_>(mask, listener),
+            self.add_slider_legals::<slider::Bishop, _>(mask, listener),
+            self.add_slider_legals::<slider::Rook, _>(mask, listener),
+            self.add_slider_legals::<slider::Queen, _>(mask, listener),
+            self.add_king_legals::<_>(mask, listener)
         }
         false
     }
@@ -357,28 +340,22 @@ impl Board {
     pub fn generate_moves_for(
         &self, mask: BitBoard, mut listener: impl FnMut(PieceMoves) -> bool
     ) -> bool {
-        match self.checkers().len() {
-            0 => self.add_all_legals::<_, false>(mask, &mut listener),
-            1 => self.add_all_legals::<_, true>(mask, &mut listener),
-            _ => self.add_king_legals::<_, true>(mask, &mut listener)
-        }
+        self.add_all_legals::<_>(mask, &mut listener)
     }
 
     fn king_is_legal(&self, mv: Move) -> bool {
-        if self.checkers.is_empty() {
-            let castles = self.castle_rights(self.side_to_move());
-            let back_rank = Rank::First.relative_to(self.side_to_move());
-            if let Some(rook) = castles.short {
-                let rook_square = Square::new(rook, back_rank);
-                if rook_square == mv.to && self.can_castle(rook, File::G, File::F) {
-                    return true;
-                }
+        let castles = self.castle_rights(self.side_to_move());
+        let back_rank = Rank::First.relative_to(self.side_to_move());
+        if let Some(rook) = castles.short {
+            let rook_square = Square::new(rook, back_rank);
+            if rook_square == mv.to && self.can_castle(rook, File::G, File::F) {
+                return true;
             }
-            if let Some(rook) = castles.long {
-                let rook_square = Square::new(rook, back_rank);
-                if rook_square == mv.to && self.can_castle(rook, File::C, File::D) {
-                    return true;
-                }
+        }
+        if let Some(rook) = castles.long {
+            let rook_square = Square::new(rook, back_rank);
+            if rook_square == mv.to && self.can_castle(rook, File::C, File::D) {
+                return true;
             }
         }
         if !(get_king_moves(mv.from) & !self.colors(self.side_to_move())).has(mv.to) {
@@ -400,29 +377,24 @@ impl Board {
     /// ```
     pub fn is_legal(&self, mv: Move) -> bool {
         if !self.colors(self.side_to_move()).has(mv.from) {
+            panic!("Move from square does not contain a piece of the side to move");
             return false;
         }
 
         let king_sq = self.king(self.side_to_move());
         if mv.from == king_sq {
             if mv.promotion.is_some() {
+                panic!("King cannot be promoted");
                 return false;
             }
             return self.king_is_legal(mv);
         }
 
-        if self.pinned().has(mv.from) && !get_line_rays(king_sq, mv.from).has(mv.to) {
-            return false;
-        }
-
-        let target_squares = match self.checkers().len() {
-            0 => self.target_squares::<false>(),
-            1 => self.target_squares::<true>(),
-            _ => return false,
-        };
+        let target_squares = self.target_squares();
 
         let piece = self.piece_on(mv.from);
         if piece != Some(Piece::Pawn) && mv.promotion.is_some() {
+            panic!("Only pawns can be promoted");
             return false;
         }
 
@@ -433,14 +405,13 @@ impl Board {
                 match (mv.to.rank() == promo_rank, mv.promotion) {
                     (true, Some(Piece::Knight | Piece::Bishop | Piece::Rook | Piece::Queen)) => {}
                     (false, None) => {}
-                    _ => return false,
+                    _ => {
+                        panic!("Invalid promotion move");
+                        return false
+                    },
                 }
                 let mut c = |moves: PieceMoves| moves.to.has(mv.to);
-                if self.checkers().is_empty() {
-                    self.add_pawn_legals::<_, false>(mv.from.bitboard(), &mut c)
-                } else {
-                    self.add_pawn_legals::<_, true>(mv.from.bitboard(), &mut c)
-                }
+                self.add_pawn_legals::<_>(mv.from.bitboard(), &mut c)
             }
             Some(Piece::Rook) => {
                 (target_squares & get_rook_rays(mv.from)).has(mv.to)
